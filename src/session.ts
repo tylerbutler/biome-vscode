@@ -1,4 +1,10 @@
-import { Uri, type WorkspaceFolder, window } from "vscode";
+import {
+	DiagnosticSeverity,
+	Uri,
+	type WorkspaceFolder,
+	languages,
+	window,
+} from "vscode";
 import {
 	type DocumentFilter,
 	type InitializeParams,
@@ -101,6 +107,44 @@ export default class Session {
 					rootUri: this.singleFileFolder,
 				}),
 			},
+			middleware: {
+				provideDocumentFormattingEdits: (
+					document,
+					options,
+					token,
+					next,
+				) => {
+					if (hasSyntaxErrors(document)) {
+						return [];
+					}
+					return next(document, options, token);
+				},
+				provideDocumentRangeFormattingEdits: (
+					document,
+					range,
+					options,
+					token,
+					next,
+				) => {
+					if (hasSyntaxErrors(document)) {
+						return [];
+					}
+					return next(document, range, options, token);
+				},
+				provideOnTypeFormattingEdits: (
+					document,
+					position,
+					ch,
+					options,
+					token,
+					next,
+				) => {
+					if (hasSyntaxErrors(document)) {
+						return [];
+					}
+					return next(document, position, ch, options, token);
+				},
+			},
 		};
 
 		return new BiomeLanguageClient(
@@ -145,6 +189,22 @@ export default class Session {
 			}));
 		});
 	}
+}
+
+/**
+ * Checks whether a document has syntax errors reported by Biome.
+ *
+ * This is used to skip formatting requests for documents with parse errors,
+ * which prevents the formatter from producing corrupted output.
+ *
+ * See: https://github.com/biomejs/biome/issues/3522
+ */
+function hasSyntaxErrors(document: { uri: Uri }): boolean {
+	const diagnostics = languages.getDiagnostics(document.uri);
+	return diagnostics.some(
+		(d) =>
+			d.severity === DiagnosticSeverity.Error && d.source === "biome",
+	);
 }
 
 class BiomeLanguageClient extends LanguageClient {
